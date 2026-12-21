@@ -1,0 +1,19 @@
+{
+  "label": "model_prediction",
+  "disclaimer": "Figures visualize numerical model predictions only \u2014 not sensor readings.",
+  "data_sources": {
+    "sensitivity": "runs/experiments/ablation/sensitivity_full.csv",
+    "crossed": "runs/experiments/ablation/crossed_controls.csv",
+    "negative_results": "runs/experiments/ablation/negative_results.json"
+  },
+  "figures": [
+    "fig_sensitivity_heatmaps.png",
+    "fig_sensitivity_heatmaps.pdf",
+    "fig_objectives_h02_bars.png",
+    "fig_objectives_h02_bars.pdf",
+    "fig_crossed_menu_selector.png",
+    "fig_crossed_menu_selector.pdf",
+    "fig_ablation_path.png",
+    "fig_ablation_path.pdf"
+  ]
+}
