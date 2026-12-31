@@ -1,0 +1,30 @@
+# QuantumLens V2 study defaults.
+# Model predictions only — not sensor readings.
+
+[model]
+n = 12
+dead_time = 0.2
+dtype = "float64"
+
+[grid]
+kappa = [0.01, 0.05, 0.1, 0.2, 0.5, 1.0]
+rho = [0.0, 0.025, 0.05, 0.1, 0.2, 0.4, 0.8]
+
+[search]
+default_radius = 1
+sweep_dead_times = [0.0, 0.2, 0.5]
+sweep_radii = [0, 1, 2, 6]
+# Soft limit on unordered pair evaluations (including self-pairs).
+# For n=12 this is C(924,2)+924 = 427350; raise only knowingly.
+max_unordered_pairs = 500000
+tie_tolerance = 1.0e-15
+
+[menus]
+# Reference menus (A=+1, B=-1).
+fixed_abba = "ABBAABBAABBA"
+point_pair = ["AABBBBAAAABB", "ABAABBAABBAB"]
+bounded_pair = ["AABBBAAABBBA", "ABBAABABBAAB"]
+
+[reporting]
+label = "model_prediction"
+comparison_title = "QuantumLens V2 numerical comparison"

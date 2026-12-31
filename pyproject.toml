@@ -15,13 +15,18 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=7.4"]
-experiments = ["matplotlib>=3.8"]
+robust = ["clarabel>=0.9", "scipy>=1.11"]
+gpu = ["cupy-cuda13x[ctk]>=13.6", "clarabel>=0.9", "scipy>=1.11"]
+experiments = ["matplotlib>=3.8", "clarabel>=0.9", "scipy>=1.11"]
 
 [project.scripts]
 quantumlens = "quantumlens.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+quantumlens = ["data/*.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

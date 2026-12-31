@@ -111,7 +111,7 @@ def write_comparison_markdown(path: Path, *, title: str, rows: Sequence[Mapping[
             "## Notes",
             "",
             "- Relative regret uses each true cell’s own oracle minimum, then a max",
-            "  over the ℓ∞ neighborhood of the estimate (interface-contracts.md §6).",
+            "  over the ℓ∞ neighborhood of the estimate.",
             "- Tie policy: left-first menu listing; objective values are authoritative,",
             "  schedule-pair identity need not be unique.",
             "",
@@ -138,6 +138,14 @@ def write_sweep_csv(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
             payload = dict(row)
             payload.setdefault("label", "model_prediction")
             w.writerow(payload)
+
+
+def write_menu_size_csv(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
+    """menu_size.csv: optimal worst-case regret for each radius and menu size."""
+    with path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
 
 
 def percent(raw: float) -> float:

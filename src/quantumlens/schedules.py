@@ -1,6 +1,5 @@
 """Balanced schedule enumeration and encoding.
 
-Normative contracts: interface-contracts.md §2.
 Lexicographic unique balanced ±1 schedules for even ``n >= 4``.
 """
 
@@ -136,7 +135,7 @@ def profile_representatives(
     """First-index representatives of rows after rounding to ``decimals``.
 
     Used to accelerate pair search without changing objectives beyond the
-    interface-contracts.md profile-rounding tolerance (1e-8 on V1/V2).
+    acceptance tolerance (1e-8 on V1/V2).
     Left-most original index is kept for each rounded profile key.
     """
     P = np.asarray(profiles, dtype=np.float64)

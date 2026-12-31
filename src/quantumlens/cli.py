@@ -1,9 +1,11 @@
-"""Command-line interface: reproduce | sweep | recommend."""
+"""Command-line interface: reproduce | sweep | menu-size | design | recommend."""
 
 from __future__ import annotations
 
 import argparse
+import csv
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -12,28 +14,57 @@ import numpy as np
 from quantumlens import __version__
 from quantumlens.config import Config, default_config_path, load_config
 from quantumlens.estimators import batch_gains, cost_matrix
+from quantumlens.menus import COVER_TOLERANCE, best_menu, menu_size_curve
 from quantumlens.neighborhood import (
     all_neighborhoods,
     cell_parameters,
     locate_cell,
     n_cells,
 )
-from quantumlens.optimization import evaluate_objectives, unordered_pair_count
+from quantumlens.optimization import SearchLimitError, evaluate_objectives, unordered_pair_count
 from quantumlens.reporting import (
     ensure_out_dir,
     percent,
     write_comparison_markdown,
     write_designs_csv,
+    write_menu_size_csv,
     write_policy_csv,
     write_summary_json,
     write_sweep_csv,
 )
-from quantumlens.risk import menu_selector_regret, relative_regret, robust_envelope
+from quantumlens.risk import (
+    menu_selector_regret,
+    relative_regret,
+    robust_envelope,
+    unrestricted_objective,
+)
 from quantumlens.schedules import (
     enumerate_balanced_schedules,
     find_schedule_index,
     schedule_to_string,
 )
+
+
+# The acceptance targets hold only for this study instance.
+REFERENCE_INSTANCE = {
+    "n": 12,
+    "dead_time": 0.2,
+    "radius": 1,
+    "kappa": (0.01, 0.05, 0.1, 0.2, 0.5, 1.0),
+    "rho": (0.0, 0.025, 0.05, 0.1, 0.2, 0.4, 0.8),
+    "point_pair": ("AABBBBAAAABB", "ABAABBAABBAB"),
+}
+
+
+def _is_reference_instance(cfg: Config) -> bool:
+    return REFERENCE_INSTANCE == {
+        "n": cfg.model.n,
+        "dead_time": cfg.model.dead_time,
+        "radius": cfg.search.default_radius,
+        "kappa": cfg.grid.kappa,
+        "rho": cfg.grid.rho,
+        "point_pair": cfg.menus.point_pair,
+    }
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -65,6 +96,64 @@ def _build_parser() -> argparse.ArgumentParser:
     ps.add_argument("--out", type=Path, required=True, help="Output directory")
     ps.set_defaults(func=cmd_sweep)
 
+    pm = sub.add_parser(
+        "menu-size", help="Optimal worst-case regret against the number of stored presets"
+    )
+    add_common(pm)
+    pm.add_argument("--out", type=Path, required=True, help="Output directory")
+    pm.add_argument(
+        "--max-size",
+        type=int,
+        default=None,
+        help="Largest menu size (default: continue until a larger menu cannot help)",
+    )
+    pm.set_defaults(func=cmd_menu_size)
+
+    pd = sub.add_parser(
+        "design",
+        help="Jointly design stored schedules and estimator weights (needs the robust extra)",
+    )
+    add_common(pd)
+    pd.add_argument("--out", type=Path, required=True, help="Output directory")
+    pd.add_argument("--menu-size", type=int, default=2, help="Schedules to store (default: 2)")
+    pd.add_argument(
+        "--radius",
+        type=int,
+        default=None,
+        help="Neighborhood radius (default: config search.default_radius)",
+    )
+    pd.add_argument(
+        "--oracle",
+        choices=("linear", "v2"),
+        default="linear",
+        help="Regret reference: best linear estimator (default) or best OLS schedule as in V2",
+    )
+    pd.add_argument(
+        "--max-noise-correlation",
+        type=float,
+        default=0.0,
+        help="Also protect against lag-one noise correlation up to this value (default: 0)",
+    )
+    pd.add_argument(
+        "--max-transient-tail",
+        type=float,
+        default=0.0,
+        help="Also protect against a second-sample transient up to this fraction of the first",
+    )
+    pd.add_argument(
+        "--max-flicker",
+        type=float,
+        default=0.0,
+        help="Also protect against 1/f noise up to this share of the one-reading Allan variance",
+    )
+    pd.add_argument(
+        "--device",
+        choices=("cpu", "cuda"),
+        default="cpu",
+        help="Where to run the search; cuda needs an NVIDIA GPU and the gpu extra",
+    )
+    pd.set_defaults(func=cmd_design)
+
     pc = sub.add_parser("recommend", help="Recommend a schedule for a supported grid cell")
     add_common(pc)
     pc.add_argument("--kappa", type=float, required=True, help="Curvature bound K on the grid")
@@ -74,6 +163,12 @@ def _build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="Neighborhood radius (default: config search.default_radius)",
+    )
+    pc.add_argument(
+        "--menu-size",
+        type=int,
+        default=2,
+        help="Number of presets the controller can store (default: 2)",
     )
     pc.set_defaults(func=cmd_recommend)
     return p
@@ -242,7 +337,9 @@ def cmd_reproduce(args: argparse.Namespace) -> int:
         "bounded_pair": search.pair.value,
         "naive_P_point_r1": p_point,
     }
-    deltas = {k: abs(computed[k] - targets[k]) for k in targets}
+    applicable = _is_reference_instance(cfg)
+    deltas = {k: abs(computed[k] - targets[k]) for k in targets} if applicable else None
+    checks_pass = all(d <= 1e-8 for d in deltas.values()) if deltas is not None else None
 
     summary = {
         "version": __version__,
@@ -282,7 +379,8 @@ def cmd_reproduce(args: argparse.Namespace) -> int:
         "reference_targets_h0p2": targets,
         "reference_deltas": deltas,
         "reference_tolerance": 1e-8,
-        "checks_pass": all(d <= 1e-8 for d in deltas.values()),
+        "reference_applicable": applicable,
+        "checks_pass": checks_pass,
         "tie_policy": {
             "tolerance": cfg.search.tie_tolerance,
             "selector": "left-first menu listing",
@@ -305,15 +403,21 @@ def cmd_reproduce(args: argparse.Namespace) -> int:
         rows=comparison_rows,
     )
 
+    def delta(key: str) -> str:
+        return f"  (Δ target {deltas[key]:.3e})" if deltas is not None else ""
+
     print("QuantumLens reproduce — model predictions only")
     print(f"  n={model['n']} schedules={model['n_schedules']} cells={model['n_cells']} pairs={model['n_pairs']}")
-    print(f"  fixed V1 (r={radius}): {search.fixed:.16g}  (Δ target {deltas['fixed']:.3e})")
-    print(f"  exact pair (r=0):      {search_r0.pair.value:.16g}  (Δ target {deltas['exact_pair']:.3e})")
-    print(f"  bounded pair (r={radius}): {search.pair.value:.16g}  (Δ target {deltas['bounded_pair']:.3e})")
-    print(f"  Menu P point@r{radius}:  {p_point:.16g}  (Δ target {deltas['naive_P_point_r1']:.3e})")
+    print(f"  fixed V1 (r={radius}): {search.fixed:.16g}{delta('fixed')}")
+    print(f"  exact pair (r=0):      {search_r0.pair.value:.16g}{delta('exact_pair')}")
+    print(f"  bounded pair (r={radius}): {search.pair.value:.16g}{delta('bounded_pair')}")
+    print(f"  Menu P point@r{radius}:  {p_point:.16g}{delta('naive_P_point_r1')}")
     print(f"  wrote {out}/{{summary.json,policy.csv,designs.csv,comparison.md}}")
-    print(f"  checks_pass={summary['checks_pass']}")
-    return 0 if summary["checks_pass"] else 1
+    if checks_pass is None:
+        print("  checks_pass=n/a (config differs from the reference study; targets do not apply)")
+        return 0
+    print(f"  checks_pass={checks_pass}")
+    return 0 if checks_pass else 1
 
 
 def cmd_sweep(args: argparse.Namespace) -> int:
@@ -380,11 +484,150 @@ def cmd_sweep(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_menu_size(args: argparse.Namespace) -> int:
+    if args.max_size is not None and args.max_size < 1:
+        raise SystemExit("max-size must be a positive integer")
+    cfg = _resolve_config(args.config)
+    out = ensure_out_dir(args.out)
+    model = _prepare_model(cfg, cfg.model.dead_time)
+    schedules = model["schedules"]
+    rows: list[dict[str, Any]] = []
+    sufficient: dict[str, int | None] = {}
+
+    print("QuantumLens menu-size — model predictions only")
+    for radius in cfg.search.sweep_radii:
+        E = _envelope_at(model, radius)
+        floor = unrestricted_objective(E)
+        curve = menu_size_curve(E, args.max_size)
+        for size, menu in enumerate(curve, start=1):
+            rows.append(
+                {
+                    "dead_time": f"{cfg.model.dead_time:.16g}",
+                    "radius": radius,
+                    "menu_size": size,
+                    "regret": f"{menu.value:.16g}",
+                    "unrestricted_regret": f"{floor:.16g}",
+                    "schedules": " ".join(schedule_to_string(schedules[i]) for i in menu.indices),
+                    "label": "model_prediction",
+                }
+            )
+            print(f"  r={radius} m={size}: {percent(menu.value):.4f}%")
+        reached = curve[-1].value <= floor + COVER_TOLERANCE
+        sufficient[str(radius)] = len(curve) if reached else None
+        print(
+            f"  r={radius} floor with all {model['n_schedules']} schedules: {percent(floor):.4f}% "
+            + (f"(reached at m={len(curve)})" if reached else "(not reached)")
+        )
+
+    write_menu_size_csv(out / "menu_size.csv", rows)
+    write_summary_json(
+        out / "summary.json",
+        {
+            "version": __version__,
+            "label": cfg.reporting.label,
+            "command": "menu-size",
+            "dead_time": cfg.model.dead_time,
+            "max_size": args.max_size,
+            "sufficient_menu_size_by_radius": sufficient,
+        },
+    )
+    print(f"wrote {out}/{{menu_size.csv,summary.json}}")
+    return 0
+
+
+def cmd_design(args: argparse.Namespace) -> int:
+    if args.menu_size < 1:
+        raise SystemExit("menu-size must be a positive integer")
+    if not 0.0 <= args.max_noise_correlation < 1.0:
+        raise SystemExit("max-noise-correlation must lie in [0, 1)")
+    if not 0.0 <= args.max_transient_tail < float("inf"):
+        raise SystemExit("max-transient-tail must be finite and nonnegative")
+    if not 0.0 <= args.max_flicker <= 1.0:
+        raise SystemExit("max-flicker must lie in [0, 1]")
+    cfg = _resolve_config(args.config)
+    radius = cfg.search.default_radius if args.radius is None else args.radius
+    if radius < 0:
+        raise SystemExit("radius must be a nonnegative integer")
+    try:
+        import clarabel  # noqa: F401
+        import scipy  # noqa: F401
+    except ImportError as exc:
+        raise SystemExit('design needs extra packages: pip install -e ".[robust]"') from exc
+    from quantumlens.design import build_policy, design_envelope, oracle_costs, scenario_corners
+
+    if args.device == "cuda":
+        from quantumlens.batch import array_module, solve_envelope, solve_linear_oracle
+
+        try:
+            array_module(args.device)
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+    out = ensure_out_dir(args.out)
+    n, h = cfg.model.n, cfg.model.dead_time
+    kappa, rho = cfg.grid.kappa, cfg.grid.rho
+    scenarios = scenario_corners(
+        args.max_noise_correlation, args.max_transient_tail, args.max_flicker
+    )
+    with ProcessPoolExecutor() as pool:
+        if args.device == "cuda" and args.oracle == "linear":
+            oracle = solve_linear_oracle(n, kappa, rho, h, scenarios, device="cuda")
+        else:
+            oracle = oracle_costs(n, kappa, rho, h, args.oracle, pool, scenarios)
+        if args.device == "cuda":
+            E = solve_envelope(n, kappa, rho, radius, h, oracle, scenarios, device="cuda")
+        else:
+            E = design_envelope(n, kappa, rho, radius, h, oracle, pool, scenarios)
+    policy = build_policy(E, args.menu_size, n, kappa, rho, radius, h, oracle, scenarios)
+
+    names = [schedule_to_string(s) for s in enumerate_balanced_schedules(n)]
+    with (out / "design_policy.csv").open("w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(
+            ["kappa", "rho", "schedule", "worst_relative_regret"]
+            + [f"w{i}" for i in range(n)]
+            + ["label"]
+        )
+        for q, s in enumerate(policy.chosen):
+            w.writerow(
+                [f"{x:.16g}" for x in cell_parameters(q, kappa, rho)]
+                + [names[s], f"{policy.cell_regret[q]:.16g}"]
+                + [f"{x:.16g}" for x in policy.weights[q]]
+                + ["model_prediction"]
+            )
+    menu = [names[i] for i in policy.menu]
+    write_summary_json(
+        out / "summary.json",
+        {
+            "version": __version__,
+            "label": cfg.reporting.label,
+            "command": "design",
+            "n": n,
+            "dead_time": h,
+            "radius": radius,
+            "oracle": args.oracle,
+            "device": args.device,
+            "max_noise_correlation": args.max_noise_correlation,
+            "max_transient_tail": args.max_transient_tail,
+            "max_flicker": args.max_flicker,
+            "menu": menu,
+            "worst_relative_regret": policy.regret,
+        },
+    )
+    print("QuantumLens design — model predictions only")
+    print(f"  menu=({', '.join(menu)})")
+    print(f"  radius={radius} dead_time={h} oracle={args.oracle}")
+    print(f"  worst_relative_regret={policy.regret:.10g} (~{percent(policy.regret):.4f}%)")
+    print(f"  wrote {out}/{{design_policy.csv,summary.json}}")
+    return 0
+
+
 def cmd_recommend(args: argparse.Namespace) -> int:
     cfg = _resolve_config(args.config)
     radius = cfg.search.default_radius if args.radius is None else int(args.radius)
     if radius < 0:
         raise SystemExit("radius must be a nonnegative integer")
+    if args.menu_size < 1:
+        raise SystemExit("menu-size must be a positive integer")
 
     try:
         q = locate_cell(args.kappa, args.rho, cfg.grid.kappa, cfg.grid.rho)
@@ -395,13 +638,16 @@ def cmd_recommend(args: argparse.Namespace) -> int:
     E = _envelope_at(model, radius)
     schedules = model["schedules"]
 
-    # Prefer optimized bounded pair for this radius; fall back to searching V2.
-    search = evaluate_objectives(
-        E,
-        max_unordered_pairs=cfg.search.max_unordered_pairs,
-        tie_tolerance=cfg.search.tie_tolerance,
-    )
-    menu = [search.pair.i, search.pair.j]
+    if args.menu_size == 2:
+        # Keep the V2 pair search so the default output is unchanged.
+        search = evaluate_objectives(
+            E,
+            max_unordered_pairs=cfg.search.max_unordered_pairs,
+            tie_tolerance=cfg.search.tie_tolerance,
+        )
+        menu = [search.pair.i, search.pair.j]
+    else:
+        menu = list(best_menu(E, args.menu_size).indices)
     _, chosen = menu_selector_regret(E, E, menu, tie_tolerance=cfg.search.tie_tolerance)
     s_idx = int(chosen[q])
     bound = float(E[s_idx, q])
@@ -413,10 +659,7 @@ def cmd_recommend(args: argparse.Namespace) -> int:
     print(f"  radius={radius} dead_time={cfg.model.dead_time}")
     print(f"  selected_schedule={sched}")
     print(f"  worst_relative_regret={bound:.16g} (~{percent(bound):.4f}%)")
-    print(
-        f"  menu=({schedule_to_string(schedules[menu[0]])}, "
-        f"{schedule_to_string(schedules[menu[1]])})"
-    )
+    print(f"  menu=({', '.join(schedule_to_string(schedules[i]) for i in menu)})")
     return 0
 
 
@@ -427,6 +670,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return int(args.func(args))
     except BrokenPipeError:
         return 0
+    except (ValueError, OSError, SearchLimitError) as exc:
+        print(f"quantumlens: error: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

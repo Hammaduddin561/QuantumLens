@@ -26,7 +26,7 @@ def switch_mask(schedule: Float64Array) -> Float64Array:
 def integration_matrix(n: int) -> Float64Array:
     """Discrete double-integration matrix ``H`` of shape ``(n, n-2)``.
 
-    Contract (interface-contracts.md §4): ``H[i,j] = max(i-(j+1), 0)`` for
+    Contract: ``H[i,j] = max(i-(j+1), 0)`` for
     ``j = 0, …, n-3`` (equivalently ``H[i,k] = max(i-k, 0)`` on sites
     ``k = 1, …, n-2``). Then ``G = ||wᵀ H||_1``.
     """

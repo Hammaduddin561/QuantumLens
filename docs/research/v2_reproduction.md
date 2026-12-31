@@ -7,6 +7,11 @@ Config: `configs/v2.toml` (`n=12`, `dead_time=0.2`, default radius 1)
 
 All values below are **numerical model predictions**, not sensor readings.
 
+> This is a dated record of Milestone 1. Commands and studies added later are
+> described in the [README](../../README.md), [`menu_size.md`](menu_size.md),
+> [`robustness.md`](robustness.md) and [`joint_design.md`](joint_design.md). The V2
+> values below have not changed.
+
 ## Commands
 
 ```bash
@@ -30,7 +35,7 @@ python -m pytest -q
 
 ## Primary objectives (`h=0.2`)
 
-Tolerance: absolute `1e-8` on raw regret ratios (reference.md). Percentages are `100 × ratio`.
+Tolerance: absolute `1e-8` on raw regret ratios (see `docs/validation.md`). Percentages are `100 × ratio`.
 
 | Objective | Reference ratio | Reference % | Computed ratio | Computed % | \|Δ\| |
 | --- | ---: | ---: | ---: | ---: | ---: |
