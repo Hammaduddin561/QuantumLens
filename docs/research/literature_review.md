@@ -43,7 +43,39 @@ NV dual-resonance / dual-frequency practice often tracks \(D\pm\gamma B\) transi
 - Closed-loop / frequency-locked high-dynamic-range NV vector magnetometry [@Clevenson2018; DOI `10.1063/1.5034216`, arXiv:1802.09713].
 - Dual-frequency modulation for temperature-drift suppression in diamond magnetometer current sensing [@Liu2023arXiv; arXiv:2304.07998; no journal DOI on arXiv record at verification time].
 
+- Frequency-division multiplexing that reads field and temperature at the same time from an ensemble, presented as an alternative to time-division readout [@Shim2022; DOI `10.1103/PhysRevApplied.17.014009`, arXiv:2104.12211].
+
 **Architecture implication.** If both resonances are excited/read concurrently (or locked continuously), the *sequential A/B order menu* studied in V2 may be solving a controller problem that many platforms already avoid. Any V3 novelty narrative must map when sequential scheduling is required versus when dual-tone lock-in already removes the dominant common-mode drift.
+
+### 3.3 Trend-free run orders
+
+Design of experiments has long studied run orders whose effect estimates are free of time trend while the number of factor-level changes, and so the cost, is kept small [@CosterCheng1988; DOI `10.1214/aos/1176350955`].
+
+**Relation.** With one two-level factor, channel A/B, this is close to V2: cancel drift, but do not switch too often. V2 differs in bounding residual curvature instead of eliminating a polynomial trend, and in scoring regret under calibration error. It should be cited as the nearest design-theory precedent.
+
+---
+
+### 3.4 Run orders under correlated noise
+
+Zhou chooses the run order whose variance changes least when observations become
+serially correlated [@Zhou2001; DOI `10.1198/00401700152672555`]. Wiens shows that
+designs optimal for independent errors are minimax over broad covariance classes
+[@Wiens2024; DOI `10.1093/biomet/asae001`, arXiv:2310.00445].
+
+**Relation.** The classes in Wiens are bounded by a matrix norm and include a scaled
+identity as the worst case, so independence is already the least favourable member.
+`design` instead minimizes *relative* regret over a few specific covariances, each with
+its own oracle. Designs for white noise are then not robust, as
+[`joint_design.md`](joint_design.md) shows. The two results do not conflict.
+
+### 3.5 Noise and filtering in published NV sensors
+
+Low-frequency noise in NV magnetometers is often 1/f rather than white [@Fescenko2020;
+@Krumins2025; @Liu2023arXiv]. The filter settings and coefficients used to interpret the
+model are in [`physical_mapping.md`](physical_mapping.md).
+
+Sections 3.4 and 3.5 were added 2026-12-30. The arXiv full texts of Wiens, Fescenko,
+Krumins, Liu and Clevenson were consulted; for Zhou only the abstract was seen.
 
 ---
 
@@ -87,6 +119,18 @@ Savage’s decision-theoretic treatment popularizes loss-as-regret relative to t
 Canonical DRO frameworks treat ambiguity sets of probability laws and optimize worst-case expectation [@WiesemannKuhnSim2014; DOI `10.1287/opre.2014.1314`]. Wasserstein data-driven DRO admits tractable reformulations and finite-sample guarantees [@MohajerinEsfahaniKuhn2018; DOI `10.1007/s10107-017-1172-1`]. Regret-based DRO over Wasserstein balls is an active formulation [@Bitar2024arXiv; arXiv:2412.15406].
 
 **Relation.** V2’s radius-\(r\) *index* neighborhoods are **hard uncertainty sets on a discrete grid**, not ambiguity sets over distributions of \((K,R)\). Calling V2 “DRO” without a probabilistic ambiguity set would be a category error. Extending to Wasserstein/KL DRO (or regret-DRO) over continuous \((K,R)\) is a genuine research option for V3, not an accomplished result.
+
+### 5.4 Finite adaptability
+
+Finite adaptability commits to a small set of contingency plans in advance [@BertsimasCaramanis2010]. In K-adaptability, K policies are fixed up front and the best one is used once the uncertainty is observed [@HanasusantoKuhnWiesemann2015; DOI `10.1287/opre.2015.1392`].
+
+**Relation.** A stored schedule menu is this idea with `K = m` and an imperfect observation of the uncertain parameter. The menu concept is therefore **not** novel; the finite instance and its application are the contribution.
+
+### 5.5 Minimax linear estimation
+
+Estimators for models that are only approximately linear trade worst-case bias against variance [@SacksYlvisaker1978; DOI `10.1214/aos/1176344315`; @Donoho1994; DOI `10.1214/aos/1176325367`].
+
+**Relation.** For a fixed schedule, V2's curvature and transient bounds define such a problem, and OLS is generally not its solution. [`robustness.md`](robustness.md) quantifies the difference.
 
 ---
 
@@ -138,5 +182,17 @@ Highest-value V3 literature work is therefore: (1) finish the priority check vs 
 | Bitar2024arXiv | OK (arXiv) | Bitar, 2024 | arXiv:2412.15406 |
 | Paris2009 | OK | Paris, 2009, IJQI 07:125–137 | `10.1142/S0219749909004839` |
 | BerryHiggins2009 | OK | Berry et al., 2009, PRA 80:052114 | `10.1103/PhysRevA.80.052114` / arXiv:0907.0014 |
+
+Added 2026-12-29. Bibliographic details were checked against Crossref on 2026-12-30. The full texts were not read; the descriptions above rest on abstracts and search summaries.
+
+| Key | Venue | DOI |
+| --- | --- | --- |
+| SacksYlvisaker1978 | Ann. Statist. 6:1122–1137 | `10.1214/aos/1176344315` |
+| CosterCheng1988 | Ann. Statist. 16:1188–1205 | `10.1214/aos/1176350955` |
+| Donoho1994 | Ann. Statist. 22:238–270 | `10.1214/aos/1176325367` |
+| RockafellarUryasev2002 | J. Bank. Finance 26:1443–1471 | `10.1016/S0378-4266(02)00271-6` |
+| BertsimasCaramanis2010 | IEEE Trans. Autom. Control 55:2751–2766 | not recorded |
+| HanasusantoKuhnWiesemann2015 | Oper. Res. 63:877–891 | `10.1287/opre.2015.1392` |
+| Shim2022 | Phys. Rev. Applied 17:014009 | `10.1103/PhysRevApplied.17.014009` |
 
 Entries without a journal DOI are labeled as arXiv preprints in the BibTeX notes. No citation above was invented.

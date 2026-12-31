@@ -4,7 +4,17 @@ from __future__ import annotations
 
 import pytest
 
-from quantumlens.config import Config, GridConfig, MenusConfig, ModelConfig, ReportingConfig, SearchConfig, validate_config
+from quantumlens.config import (
+    Config,
+    GridConfig,
+    MenusConfig,
+    ModelConfig,
+    ReportingConfig,
+    SearchConfig,
+    default_config_path,
+    load_config,
+    validate_config,
+)
 
 
 def _base(**overrides) -> Config:
@@ -90,3 +100,36 @@ def test_unbalanced_menu_rejected() -> None:
 def test_wrong_dtype_rejected() -> None:
     with pytest.raises(ValueError, match="float64"):
         validate_config(_base(model=ModelConfig(n=12, dead_time=0.2, dtype="float32")))
+
+
+def _write_variant(tmp_path, old: str, new: str):
+    text = default_config_path().read_text(encoding="utf-8")
+    assert old in text
+    path = tmp_path / "variant.toml"
+    path.write_text(text.replace(old, new), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("dead_time = 0.2", "dead_time = inf", "finite"),
+        ("kappa = [0.01, 0.05, 0.1, 0.2, 0.5, 1.0]", "kappa = [0.01, inf]", "finite"),
+        ("default_radius = 1", "default_radius = 1.9", "integer"),
+        ("sweep_radii = [0, 1, 2, 6]", "sweep_radii = [0, 1.5]", "integer"),
+    ],
+)
+def test_non_finite_and_fractional_values_rejected(tmp_path, old, new, message) -> None:
+    with pytest.raises(ValueError, match=message):
+        load_config(_write_variant(tmp_path, old, new))
+
+
+def test_missing_entry_named(tmp_path) -> None:
+    with pytest.raises(ValueError, match="dead_time"):
+        load_config(_write_variant(tmp_path, "dead_time = 0.2\n", ""))
+
+
+def test_packaged_config_matches_repository(repo_root, tmp_path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    packaged = default_config_path()
+    assert packaged.read_bytes() == (repo_root / "configs" / "v2.toml").read_bytes()

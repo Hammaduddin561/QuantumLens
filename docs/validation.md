@@ -17,7 +17,7 @@ No fabricated sensor logs are included here.
 ```bash
 cd /path/to/QuantumLens
 python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
+.venv/bin/pip install -e ".[dev,robust]"
 ```
 
 ### Commands
@@ -59,6 +59,22 @@ Do **not** hardcode these values as package outputs. Compute from the model; the
 
 Regret pipeline (normative): per-cell oracle minimum, then maximum over the ℓ∞ neighborhood of the estimate. Do not swap min/max or use a global denominator.
 
+### Extension checks
+
+Tests that need the `robust` extra are skipped when it is not installed.
+
+| Area | Checked against |
+| --- | --- |
+| Menu size (`test_menus.py`) | V2 objectives, brute force on small and `n=12` cases |
+| Off-grid bounds (`test_uncertainty.py`) | Dense sampling |
+| Estimator weights (`test_robust_weights.py`) | OLS limit, local optimality, simulated RMSE |
+| Joint design (`test_design.py`) | Tabulated weights, exported policy, simulated correlated noise |
+| 1/f noise, lock-in and drift conversions (`test_physical.py`) | Spectral integrals, gamma function, second differences |
+| Batched solver (`test_batch.py`) | Clarabel, with NumPy in place of CUDA |
+
+Continuous integration has no GPU. The CUDA path was run by hand on an NVIDIA
+A100 and matched Clarabel within `2e-7` at `n=12`.
+
 ### Reproduction route
 
 Run the package CLI with `configs/v2.toml`, then run the test suite. The independent verifier in `src/quantumlens/_verify_independent.py` and the reference oracles in this document provide the cross-check for the reported values.
@@ -67,8 +83,7 @@ Run the package CLI with `configs/v2.toml`, then run the test suite. The indepen
 
 ## 2. Hardware protocol (physical experiments)
 
-Adapted from the physics research note  
-the hardware validation protocol notes.  
+Proposed protocol; no campaign has been run.  
 Keep lab campaigns separate from numerical reproduce pipelines.
 
 ### Principles
@@ -92,6 +107,8 @@ Keep lab campaigns separate from numerical reproduce pipelines.
 - Measure switch latency / settling under hops.
 - Log blocks across temperature and power changes.
 - Estimate noise covariance, baseline second differences, and per-switch transients **in reading units**.
+- Record the single-channel Allan deviation. A flat section at one reading time means 1/f noise.
+- Report lag-one noise correlation and the second-sample transient relative to the first. These values decide between the designs in `docs/research/joint_design.md`; `docs/research/physical_mapping.md` estimates them from filter settings.
 - Test equal channel gains and static half-splitting vs reference.
 - Decide whether the one-step additive model (and radius-`r` neighborhoods) is defensible.
 - If settling is multi-sample or gains unequal, stop treating V2 rankings as transferable.

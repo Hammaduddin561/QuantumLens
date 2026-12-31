@@ -19,6 +19,8 @@ Gaps are **open questions**, not claims that QuantumLens already closes them.
 
 **Observation.** Maximin DOE under parameter uncertainty is classical [@PronzatoWalter1988]. V2’s PRIORITY CHECK (paper §3) against finite adaptability, robust design, minimax regret, and drift-cancelling sequences remains only partly executed.
 
+**Closest prior work found so far.** Trend-free run orders with few level changes [@CosterCheng1988] and K-adaptability [@BertsimasCaramanis2010; @HanasusantoKuhnWiesemann2015]. See the literature review, sections 3.3 and 5.4.
+
 **Gap.** Side-by-side comparison of V2’s discrete relative-regret menus against (i) known drift-eliminating sequences under curvature, (ii) maximin information designs, and (iii) unrestricted vs \(m=2\) menus.
 
 **V3 implication.** Expand related work beyond the original OpenAlex shortlist; avoid “first robust schedule” language.
@@ -35,6 +37,8 @@ Gaps are **open questions**, not claims that QuantumLens already closes them.
 2. Cost of estimating the calibration cell \(q\);
 3. Misspecification when true drift is outside box second-difference bounds;
 4. Explicit Wasserstein/KL DRO (or MRO) over operating conditions.
+
+**Status.** Item 3 is partly addressed (off-grid truth inside the box; disturbances up to 4x larger in [`joint_design.md`](joint_design.md)) and item 4 by a bounded-density ambiguity set in [`robustness.md`](robustness.md). Items 1 and 2, and Wasserstein sets, remain open.
 
 **V3 implication.** Treat discrete radius-\(r\) balls as a **proxy**, not a calibrated sensor-uncertainty model. Any DRO extension should be new work with clear ambiguity-set definitions.
 
@@ -56,6 +60,8 @@ Gaps are **open questions**, not claims that QuantumLens already closes them.
 
 **Gap.** Rankings may change under jointly robust weights, estimated noise covariance, or simultaneous channel readout.
 
+**Status.** Minimax linear weights are compared in [`robustness.md`](robustness.md): they change the ranking, and tuned pairs beat OLS pairs in every case tested. [`joint_design.md`](joint_design.md) can also protect against assumed noise correlation or 1/f noise. Estimated noise covariance and simultaneous readout remain open.
+
 **V3 implication.** Either justify the LS contrast as the intended comparison class, or add estimator-robust ablations — without claiming physical optimality.
 
 ---
@@ -65,6 +71,8 @@ Gaps are **open questions**, not claims that QuantumLens already closes them.
 **Observation.** Uniform variance inflation \(1/(1-hM/n)\) is a modeling convenience.
 
 **Gap.** Settling dynamics, lock-in recovery, correlated residuals after switches, and duty-cycle limits are thin relative to the \(h\)-sensitivity tables.
+
+**Status.** Sensitivity to a second-sample transient, and designs that protect against it, are in [`joint_design.md`](joint_design.md). [`physical_mapping.md`](physical_mapping.md) derives settling from a lock-in filter. Measured settling remains open.
 
 **V3 implication.** Prefer physically motivated transient models or mark \(h\) results as parametric sensitivity only.
 
@@ -87,6 +95,8 @@ Gaps are **open questions**, not claims that QuantumLens already closes them.
 **Gap.** Cost–benefit of menu size \(m=1,2,3,\ldots\) vs storage, and of robust vs point selectors under realistic calibration-error distributions.
 
 **V3 implication.** Justify \(m=2\) economically or treat it as a computational case study parameter.
+
+**Status.** The regret side is computed exactly in [`menu_size.md`](menu_size.md). Storage cost and realistic calibration-error distributions remain open.
 
 ---
 

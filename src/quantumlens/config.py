@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -60,10 +61,17 @@ def _as_float_tuple(values: Sequence[Any], *, name: str) -> tuple[float, ...]:
     return out
 
 
+def _as_int(value: Any, *, name: str) -> int:
+    """Convert to int, rejecting fractional values instead of truncating them."""
+    if int(value) != value:
+        raise ValueError(f"{name} must be an integer; got {value}")
+    return int(value)
+
+
 def _as_int_tuple(values: Sequence[Any], *, name: str) -> tuple[int, ...]:
     if not values:
         raise ValueError(f"{name} must be a non-empty sequence")
-    return tuple(int(v) for v in values)
+    return tuple(_as_int(v, name=name) for v in values)
 
 
 def _require_strictly_increasing(values: Sequence[float], *, name: str) -> None:
@@ -74,7 +82,7 @@ def _require_strictly_increasing(values: Sequence[float], *, name: str) -> None:
 
 def _require_nonnegative(values: Sequence[float], *, name: str) -> None:
     for v in values:
-        if not (v >= 0.0) or v != v:  # NaN check
+        if not math.isfinite(v) or v < 0.0:
             raise ValueError(f"{name} entries must be finite and nonnegative; got {v}")
 
 
@@ -86,7 +94,7 @@ def validate_config(cfg: Config) -> None:
     if cfg.model.dtype != "float64":
         raise ValueError("model.dtype must be float64")
     h = cfg.model.dead_time
-    if not (h == h) or h < 0.0:
+    if not math.isfinite(h) or h < 0.0:
         raise ValueError(f"model.dead_time must be finite and nonnegative; got {h}")
 
     _require_nonnegative(cfg.grid.kappa, name="grid.kappa")
@@ -136,7 +144,7 @@ def config_from_mapping(data: Mapping[str, Any], *, source_path: Path | None = N
 
     cfg = Config(
         model=ModelConfig(
-            n=int(model_raw["n"]),
+            n=_as_int(model_raw["n"], name="model.n"),
             dead_time=float(model_raw["dead_time"]),
             dtype=str(model_raw.get("dtype", "float64")),
         ),
@@ -145,7 +153,9 @@ def config_from_mapping(data: Mapping[str, Any], *, source_path: Path | None = N
             rho=_as_float_tuple(grid_raw["rho"], name="grid.rho"),
         ),
         search=SearchConfig(
-            default_radius=int(search_raw["default_radius"]),
+            default_radius=_as_int(
+                search_raw["default_radius"], name="search.default_radius"
+            ),
             sweep_dead_times=_as_float_tuple(
                 search_raw["sweep_dead_times"], name="search.sweep_dead_times"
             ),
@@ -175,24 +185,20 @@ def load_config(path: str | Path) -> Config:
     path = Path(path)
     with path.open("rb") as f:
         data = tomllib.load(f)
-    return config_from_mapping(data, source_path=path.resolve())
+    try:
+        return config_from_mapping(data, source_path=path.resolve())
+    except KeyError as exc:
+        raise ValueError(f"{path}: missing config entry {exc}") from exc
 
 
 def default_config_path() -> Path:
-    """Locate ``configs/v2.toml`` for editable checkouts or explicit CWD use.
+    """Locate the default V2 config.
 
     Search order:
     1. ``./configs/v2.toml`` from the current working directory
-    2. Repository root next to ``src/quantumlens`` (editable / source tree)
+    2. The copy shipped with the package (identical to ``configs/v2.toml``)
     """
     cwd_candidate = Path.cwd() / "configs" / "v2.toml"
     if cwd_candidate.is_file():
         return cwd_candidate.resolve()
-    # src/quantumlens/config.py -> repo root
-    repo_candidate = Path(__file__).resolve().parents[2] / "configs" / "v2.toml"
-    if repo_candidate.is_file():
-        return repo_candidate
-    raise FileNotFoundError(
-        "configs/v2.toml not found. Pass --config explicitly "
-        "(expected ./configs/v2.toml or a source checkout)."
-    )
+    return Path(__file__).resolve().parent / "data" / "v2.toml"
